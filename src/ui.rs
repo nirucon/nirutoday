@@ -11,7 +11,7 @@ use crate::sources::{self, DayInfo, Hour, Incident, Level, Notice, Price, Story,
 use crate::sv;
 use crate::text::{Size, Text};
 use crate::theme::{blend, Palette};
-use chrono::{Local, NaiveDate, NaiveDateTime, Timelike};
+use chrono::{NaiveDate, NaiveDateTime, Timelike};
 
 /// Everything the page shows.
 #[derive(Default)]
@@ -310,7 +310,7 @@ pub fn draw(
 
     // ------------------------------------------------------------ header
     let full = Rect::new(0, 0, p.cv.w, p.cv.h);
-    let today = Local::now().naive_local();
+    let today = crate::net::local_now();
     {
         let hdr = Rect::new(0, 0, p.cv.w, header_rows * ch);
         p.cv.fill(hdr, blend(pal.background, pal.mark(), 0.16));

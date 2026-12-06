@@ -11,7 +11,6 @@ use crate::text::Text;
 use crate::theme::{self, Palette};
 use crate::ui::{self, Action, Data, Hit, View};
 use crate::x::X;
-use chrono::Local;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use x11rb::protocol::xproto::*;
@@ -50,7 +49,7 @@ pub fn parse(kind: Kind, text: &str, cfg: &Config) -> Result<Parsed, String> {
 
 /// Fetch and parse one source (worker thread or --print).
 pub fn fetch(kind: Kind, cfg: &Config) -> Result<Parsed, String> {
-    let today = Local::now().date_naive();
+    let today = net::today();
     let key = kind.key(cfg, today);
     let url = kind.url(cfg, today);
     let body = kind.body(cfg);
@@ -101,7 +100,7 @@ pub fn load_calendar(cfg: &Config) -> Result<Vec<calendar::Entry>, String> {
             Err(e) => fails.push(e),
         }
     }
-    let today = Local::now().date_naive();
+    let today = net::today();
     let entries = calendar::entries(&all, today, today + chrono::Duration::days(2));
     if all.is_empty() && !fails.is_empty() {
         return Err(fails.join("; "));
@@ -120,7 +119,7 @@ pub fn cached_calendar(cfg: &Config) -> Vec<calendar::Entry> {
         .enumerate()
         .filter_map(|(i, f)| calendar::events_cached(i, f).map(|e| (f.clone(), e)))
         .collect();
-    let today = Local::now().date_naive();
+    let today = net::today();
     calendar::entries(&all, today, today + chrono::Duration::days(1))
 }
 
@@ -130,7 +129,7 @@ pub fn from_cache(cfg: &Config) -> Data {
         news: vec![Vec::new(); cfg.news.len()],
         ..Data::default()
     };
-    let today = Local::now().date_naive();
+    let today = net::today();
     let mut newest = 0;
     for k in Kind::all(cfg) {
         if let Some((text, at)) = net::cached(&k.key(cfg, today)) {
@@ -274,7 +273,7 @@ impl App {
             shown: true,
             quit: false,
             minute: now / 60,
-            day: Local::now().date_naive(),
+            day: net::today(),
             status_until: 0,
             notified: net::read_state("notified"),
         })
@@ -288,7 +287,7 @@ impl App {
 
     fn start_fetches(&mut self) {
         let now = net::now();
-        let hour = Local::now()
+        let hour = net::local_now()
             .format("%H")
             .to_string()
             .parse::<u32>()
@@ -618,7 +617,7 @@ impl App {
             self.minute = now / 60;
             self.dirty = true;
         }
-        let today = Local::now().date_naive();
+        let today = net::today();
         if today != self.day {
             // A new day: new prices, name day and calendar.
             self.day = today;

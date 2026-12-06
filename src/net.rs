@@ -14,10 +14,33 @@ pub const AGENT: &str = concat!(
 );
 
 pub fn now() -> i64 {
+    if let Some(t) = fixed_now() {
+        return t;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+/// `NIRUTODAY_NOW=SECONDS` (UTC) stops the clock there, for tests and
+/// golden images that must not change from one run to the next.
+fn fixed_now() -> Option<i64> {
+    static FIXED: std::sync::OnceLock<Option<i64>> = std::sync::OnceLock::new();
+    *FIXED.get_or_init(|| std::env::var("NIRUTODAY_NOW").ok()?.trim().parse().ok())
+}
+
+/// The local wall clock (the fixed one under `NIRUTODAY_NOW`).
+pub fn local_now() -> chrono::NaiveDateTime {
+    match fixed_now() {
+        Some(t) => crate::sources::local_time(t),
+        None => chrono::Local::now().naive_local(),
+    }
+}
+
+/// Today's local date.
+pub fn today() -> chrono::NaiveDate {
+    local_now().date()
 }
 
 pub fn cache_dir() -> PathBuf {

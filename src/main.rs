@@ -36,7 +36,7 @@ fn print() -> ExitCode {
     let home = theme::config_home();
     let cfg = config::load(&home);
     let now = net::now();
-    let today = chrono::Local::now().date_naive();
+    let today = net::today();
     let mut d = app::from_cache(&cfg);
     // Refresh what is older than its interval, in parallel.
     let stale: Vec<Kind> = Kind::all(&cfg)
@@ -158,7 +158,7 @@ fn print() -> ExitCode {
 fn brief() -> ExitCode {
     let cfg = config::load(&theme::config_home());
     let now = net::now();
-    let today = chrono::Local::now().date_naive();
+    let today = net::today();
     let d = app::from_cache(&cfg);
     let local = sources::local_time;
     let mut v = serde_json::json!({
