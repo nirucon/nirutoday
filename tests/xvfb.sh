@@ -24,6 +24,23 @@ F=$HERE/fixtures
 for f in smhi-forecast.json smhi-warnings.json vma-14.json krisinformation.json sr-125.xml sr-83.xml sr-latest-5380.json traffic.json; do
   cp "$F/$f" "$SB/fx/$f"
 done
+# The saved forecast is moved to start an hour ago, keeping its steps, so it
+# never runs out as the calendar moves on.
+python3 - "$SB/fx/smhi-forecast.json" <<'EOF'
+import json, sys
+from datetime import datetime, timedelta, timezone
+path = sys.argv[1]
+d = json.load(open(path))
+key = "validTime" if "validTime" in d["timeSeries"][0] else "time"
+parse = lambda t: datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+start = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
+shift = start - parse(d["timeSeries"][0][key])
+for e in d["timeSeries"]:
+    for k in (key, "intervalParametersStartTime"):
+        if isinstance(e.get(k), str):
+            e[k] = (parse(e[k]) + shift).strftime("%Y-%m-%dT%H:%M:%SZ")
+json.dump(d, open(path, "w"))
+EOF
 cp "$F/day.json" "$SB/fx/day-$(date +%Y-%m-%d).json"
 cp "$F/prices.json" "$SB/fx/prices-$(date +%Y-%m-%d)-SE3.json"
 cp "$F/prices.json" "$SB/fx/prices-$(date -d tomorrow +%Y-%m-%d)-SE3.json"
