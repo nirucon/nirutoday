@@ -6,7 +6,15 @@
 //! optional `[colors]` of `~/.config/niruwm/appearance.toml`. NIRUWM publishes
 //! the theme in effect as `_NIRUWM_THEME` on the root window; a change of that
 //! property reloads the palette live.
-use std::path::{Path, PathBuf};
+//!
+//! NIRUKIT resolves which theme is in effect, the font and the live reload
+//! (`nirukit::theme`); this module keeps NIRUTODAY's own palette for that
+//! theme: the teletext surface and selection colours and signal colours
+//! that stay readable on a light ground.
+use std::path::Path;
+
+use nirukit::theme::luminance;
+pub use nirukit::theme::{config_home, home};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
@@ -45,6 +53,8 @@ impl Palette {
     }
 }
 
+/// Kept apart from `nirukit::theme::blend`, whose rounding differs by one
+/// step now and then: the page stays the same to the last pixel.
 pub fn blend(a: u32, b: u32, amount: f32) -> u32 {
     let mix = |x: u32, y: u32| {
         let x = (x & 0xff) as f32;
@@ -52,13 +62,6 @@ pub fn blend(a: u32, b: u32, amount: f32) -> u32 {
         (x + (y - x) * amount).round().clamp(0.0, 255.0) as u32
     };
     (mix(a >> 16, b >> 16) << 16) | (mix(a >> 8, b >> 8) << 8) | mix(a, b)
-}
-
-fn luminance(c: u32) -> f32 {
-    let r = ((c >> 16) & 0xff) as f32 / 255.0;
-    let g = ((c >> 8) & 0xff) as f32 / 255.0;
-    let b = (c & 0xff) as f32 / 255.0;
-    0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 fn builtin(name: &str) -> Option<Palette> {
@@ -89,19 +92,6 @@ fn builtin(name: &str) -> Option<Palette> {
     })
 }
 
-pub fn config_home() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home().join(".config"))
-}
-
-pub fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
-}
-
 fn parse_hex(s: &str) -> Option<u32> {
     let s = s.trim().trim_start_matches('#');
     (s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -116,13 +106,6 @@ fn read_toml(path: &Path) -> Option<toml::Value> {
         .ok()
 }
 
-/// The theme name from the WM (`_NIRUWM_THEME`) or the configuration file.
-pub fn configured_theme(base: &Path) -> String {
-    read_toml(&base.join("niruwm/config.toml"))
-        .and_then(|v| v.get("theme")?.as_str().map(str::to_string))
-        .unwrap_or_else(|| "niru-noir".to_string())
-}
-
 /// The font size of the suite (`font_size` in the NIRUWM configuration).
 pub fn configured_font_size(base: &Path) -> Option<f32> {
     let v = read_toml(&base.join("niruwm/config.toml"))?;
@@ -131,15 +114,6 @@ pub fn configured_font_size(base: &Path) -> Option<f32> {
         .or_else(|| size.as_integer().map(|i| i as f32 as f64))
         .map(|f| f as f32)
         .filter(|f| (8.0..=40.0).contains(f))
-}
-
-pub fn configured_font_path(base: &Path) -> Option<String> {
-    let v = read_toml(&base.join("niruwm/config.toml"))?;
-    let p = v.get("font_path")?.as_str()?;
-    let p = p
-        .strip_prefix("~/")
-        .map_or_else(|| PathBuf::from(p), |rest| home().join(rest));
-    p.is_file().then(|| p.to_string_lossy().into_owned())
 }
 
 pub fn load(base: &Path, name: &str) -> Palette {

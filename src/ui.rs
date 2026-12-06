@@ -102,6 +102,9 @@ pub fn tab_names(cfg: &Config) -> Vec<String> {
 
 struct P<'a> {
     cv: &'a mut Canvas,
+    /// The window size (the canvas may be one tile of it).
+    w: i32,
+    h: i32,
     t: &'a mut Text,
     s: Size,
     big: Size,
@@ -133,8 +136,7 @@ impl P<'_> {
             return s.chars().count() as i32;
         }
         let y = self.y(row) + (self.ch - self.s.height) / 2;
-        self.t
-            .draw_grid(self.cv, col * self.cw, y, s, self.s, self.cw, color);
+        draw_grid(self.t, self.cv, col * self.cw, y, s, self.s, self.cw, color);
         s.chars().count() as i32
     }
     /// Text cut to `max` cells with "…".
@@ -246,6 +248,37 @@ pub fn layout(t: &mut Text, base_px: f32, win_h: i32, zoom: i32) -> Layout {
     Layout { cw, ch, px }
 }
 
+/// Draw `s` one character per grid cell of width `cw`, each glyph centred
+/// in its cell, so symbols from a fallback font keep the grid.
+#[allow(clippy::too_many_arguments)]
+fn draw_grid(
+    t: &mut Text,
+    cv: &mut Canvas,
+    x: i32,
+    y: i32,
+    s: &str,
+    size: Size,
+    cw: i32,
+    color: u32,
+) -> i32 {
+    let mut n = 0;
+    for c in s.chars() {
+        let adv = t.advance(c, size);
+        let off = ((cw as f32 - adv) / 2.0).round() as i32;
+        let mut buf = [0u8; 4];
+        t.draw(
+            cv,
+            x + n * cw + off.max(0),
+            y,
+            c.encode_utf8(&mut buf),
+            size,
+            color,
+        );
+        n += 1;
+    }
+    n * cw
+}
+
 fn price_colour(p: &Palette, ore: f64, lo: f64, hi: f64) -> u32 {
     let third = (hi - lo) / 3.0;
     if ore <= lo + third {
@@ -270,6 +303,7 @@ fn level_colour(p: &Palette, l: Level) -> (u32, &'static str) {
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     cv: &mut Canvas,
+    (w, h): (i32, i32),
     t: &mut Text,
     base_px: f32,
     pal: Palette,
@@ -278,24 +312,26 @@ pub fn draw(
     v: &mut View,
     now: i64,
 ) -> Vec<Hit> {
-    let lay = layout(t, base_px, cv.h, v.zoom);
+    let lay = layout(t, base_px, h, v.zoom);
     let s = t.size(lay.px);
     let big = t.size((lay.px * 1.9).round());
     let huge = t.size((lay.px * 3.2).round());
-    cv.fill(Rect::new(0, 0, cv.w, cv.h), pal.background);
+    cv.fill(Rect::new(0, 0, w, h), pal.background);
     let (cw, ch) = (lay.cw, lay.ch);
-    let cols = (cv.w / cw).max(20);
+    let cols = (w / cw).max(20);
     let header_rows = 2;
     let vma: Vec<&Vma> = d.vma.iter().collect();
     let banner = i32::from(!vma.is_empty());
     let body = Rect::new(
         0,
         (header_rows + banner) * ch,
-        cv.w,
-        cv.h - (header_rows + banner + 1) * ch,
+        w,
+        h - (header_rows + banner + 1) * ch,
     );
     let mut p = P {
         cv,
+        w,
+        h,
         t,
         s,
         big,
@@ -309,18 +345,13 @@ pub fn draw(
     };
 
     // ------------------------------------------------------------ header
-    let full = Rect::new(0, 0, p.cv.w, p.cv.h);
+    let full = Rect::new(0, 0, p.w, p.h);
     let today = crate::net::local_now();
     {
-        let hdr = Rect::new(0, 0, p.cv.w, header_rows * ch);
+        let hdr = Rect::new(0, 0, p.w, header_rows * ch);
         p.cv.fill(hdr, blend(pal.background, pal.mark(), 0.16));
         p.cv.fill(
-            Rect::new(
-                0,
-                header_rows * ch - (ch / 8).max(2),
-                p.cv.w,
-                (ch / 8).max(2),
-            ),
+            Rect::new(0, header_rows * ch - (ch / 8).max(2), p.w, (ch / 8).max(2)),
             pal.mark(),
         );
         let y = (header_rows * ch - big.height) / 2;
@@ -337,9 +368,9 @@ pub fn draw(
             sv::week(today.date())
         );
         let cwid = p.t.width(&clock, big);
-        p.t.draw(p.cv, p.cv.w - cwid - cw, y, &clock, big, pal.warning);
+        p.t.draw(p.cv, p.w - cwid - cw, y, &clock, big, pal.warning);
         let dw = p.t.width(&date, s);
-        let room = p.cv.w - cwid - 3 * cw - (after + w + 2 * cw);
+        let room = p.w - cwid - 3 * cw - (after + w + 2 * cw);
         if room > dw {
             let dx = after + w + 2 * cw + (room - dw) / 2;
             p.t.draw(
@@ -363,7 +394,7 @@ pub fn draw(
         }
     }
     if let Some(a) = vma.first() {
-        let r = Rect::new(0, header_rows * ch, p.cv.w, ch);
+        let r = Rect::new(0, header_rows * ch, p.w, ch);
         let bg = if a.test {
             blend(pal.error, pal.background, 0.55)
         } else {
@@ -378,7 +409,8 @@ pub fn draw(
         } else {
             text
         };
-        p.t.draw_grid(
+        draw_grid(
+            p.t,
             p.cv,
             0,
             header_rows * ch + (ch - s.height) / 2,
@@ -468,9 +500,9 @@ pub fn draw(
     v.overflow = (content - page_rows).max(0);
 
     // ------------------------------------------------------------ footer
-    let fy = p.cv.h - ch;
+    let fy = p.h - ch;
     p.cv.fill(
-        Rect::new(0, fy, p.cv.w, ch),
+        Rect::new(0, fy, p.w, ch),
         blend(pal.background, pal.mark(), 0.16),
     );
     let keys = if cols >= 110 {
@@ -478,7 +510,16 @@ pub fn draw(
     } else {
         " R  ↑↓  Enter  L listen  ? keys"
     };
-    p.t.draw_grid(p.cv, 0, fy + (ch - s.height) / 2, keys, s, cw, pal.muted);
+    draw_grid(
+        p.t,
+        p.cv,
+        0,
+        fy + (ch - s.height) / 2,
+        keys,
+        s,
+        cw,
+        pal.muted,
+    );
     let status = if let Some(st) = &v.status {
         (st.clone(), pal.warning)
     } else if let Some(e) = d.errors.last() {
@@ -502,7 +543,16 @@ pub fn draw(
             status.0
         };
         let x = (cols - text.chars().count() as i32 - 1) * cw;
-        p.t.draw_grid(p.cv, x, fy + (ch - s.height) / 2, &text, s, cw, status.1);
+        draw_grid(
+            p.t,
+            p.cv,
+            x,
+            fy + (ch - s.height) / 2,
+            &text,
+            s,
+            cw,
+            status.1,
+        );
     }
     p.hits.push(Hit {
         r: Rect::new(0, fy, 10 * cw, ch),
@@ -534,6 +584,8 @@ fn measure(f: PanelFn, w: i32, d: &Data, cfg: &Config, v: &View, now: i64) -> i3
     let s = t.size(12.0);
     let mut p = P {
         cv: &mut cv,
+        w: 1,
+        h: 1,
         t: &mut t,
         s,
         big: s,
@@ -1387,7 +1439,7 @@ fn help(p: &mut P, full: Rect, cols: i32) {
     let top = ((full.h / p.ch) - h) / 2;
     let r = Rect::new(x * p.cw, top * p.ch, w * p.cw, h * p.ch);
     p.cv.fill(r, p.pal.surface);
-    p.cv.frame(r, p.pal.mark());
+    p.cv.frame(r, p.pal.mark(), 1);
     let save = (p.dy, p.body);
     p.dy = 0;
     p.body = full;

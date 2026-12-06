@@ -1,20 +1,19 @@
-//! The window's loop: X events, fetched data from short-lived worker
-//! threads (a pipe wakes the poll), a refresh plan per source, and a
-//! redraw only when something changed or the minute turns. A hidden window
-//! (another workspace, a closed scratchpad) fetches only VMA and warnings.
+//! The window on NIRUKIT's event loop: fetched data from short-lived
+//! worker threads (the shell's waker wakes the poll), a refresh plan per
+//! source, and a redraw only when something changed or the minute turns. A
+//! hidden window (another workspace, a closed scratchpad) fetches only VMA
+//! and warnings.
 use crate::calendar;
-use crate::canvas::Canvas;
 use crate::config::{self, Config};
 use crate::net;
 use crate::sources::{self, Kind};
-use crate::text::Text;
 use crate::theme::{self, Palette};
 use crate::ui::{self, Action, Data, Hit, View};
-use crate::x::X;
+use nirukit::shell::{self, Frame, KeyEv, Mouse, Redraw, Waker};
+use nirukit::text::Text;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use x11rb::protocol::xproto::*;
-use x11rb::protocol::Event;
+use std::time::{Duration, Instant};
 
 pub enum Parsed {
     Weather(Vec<sources::Hour>),
@@ -150,9 +149,19 @@ struct Plan {
 }
 
 pub struct App {
-    x: X,
-    cv: Canvas,
-    text: Text,
+    /// The window size.
+    w: i32,
+    h: i32,
+    /// The NIRUKIT theme the palette and font size were read for.
+    theme: Option<nirukit::theme::Theme>,
+    /// A configuration file changed: read the palette again.
+    reread: bool,
+    /// The clock of the frame being painted (the same in every tile).
+    frame_now: i64,
+    fullscreen: bool,
+    want_fullscreen: Option<bool>,
+    /// The start: an instant surely past, for "due now".
+    born: Instant,
     base_px: f32,
     pal: Palette,
     cfg: Config,
@@ -163,8 +172,7 @@ pub struct App {
     calendar_next: i64,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
-    wake_r: i32,
-    wake_w: i32,
+    waker: Waker,
     dirty: bool,
     shown: bool,
     quit: bool,
@@ -172,17 +180,6 @@ pub struct App {
     day: chrono::NaiveDate,
     status_until: i64,
     notified: String,
-}
-
-fn pipe() -> (i32, i32) {
-    let mut fds = [0i32; 2];
-    unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC) };
-    (fds[0], fds[1])
-}
-
-fn poke(fd: i32) {
-    let b = [1u8];
-    unsafe { libc::write(fd, b.as_ptr() as *const libc::c_void, 1) };
 }
 
 fn open_url(url: &str) {
@@ -226,19 +223,9 @@ impl App {
         let home = theme::config_home();
         config::ensure_example(&home);
         let cfg = config::load(&home);
-        let x = X::open("NIRUTODAY").map_err(|e| format!("cannot open the display: {e}"))?;
-        let name = x
-            .root_theme()
-            .unwrap_or_else(|| theme::configured_theme(&home));
-        let pal = theme::load(&home, &name);
-        let text = Text::new(theme::configured_font_path(&home).as_deref())?;
-        let base_px = theme::configured_font_size(&home)
-            .map(|s| s * 1.15)
-            .unwrap_or(15.0);
         let mut data = from_cache(&cfg);
         data.errors.extend(cfg.problems.iter().cloned());
         let (tx, rx) = channel();
-        let (wake_r, wake_w) = pipe();
         let now = net::now();
         let plan = Kind::all(&cfg)
             .into_iter()
@@ -254,11 +241,16 @@ impl App {
             })
             .collect();
         Ok(Self {
-            x,
-            cv: Canvas::new(1, 1),
-            text,
-            base_px,
-            pal,
+            w: 1,
+            h: 1,
+            theme: None,
+            reread: false,
+            frame_now: now,
+            fullscreen: false,
+            want_fullscreen: None,
+            born: Instant::now(),
+            base_px: 15.0,
+            pal: Palette::default(),
             cfg,
             data,
             view: View::default(),
@@ -267,8 +259,7 @@ impl App {
             calendar_next: now,
             tx,
             rx,
-            wake_r,
-            wake_w,
+            waker: shell::waker(),
             dirty: true,
             shown: true,
             quit: false,
@@ -302,19 +293,19 @@ impl App {
                 continue;
             }
             p.busy = true;
-            let (k, cfg, tx, w) = (*k, self.cfg.clone(), self.tx.clone(), self.wake_w);
+            let (k, cfg, tx, w) = (*k, self.cfg.clone(), self.tx.clone(), self.waker);
             std::thread::spawn(move || {
                 let r = fetch(k, &cfg);
                 let _ = tx.send(Msg::Got(k, r));
-                poke(w);
+                w.wake();
             });
         }
         if self.shown && self.cfg.calendar && self.calendar_next <= now {
             self.calendar_next = now + 900;
-            let (cfg, tx, w) = (self.cfg.clone(), self.tx.clone(), self.wake_w);
+            let (cfg, tx, w) = (self.cfg.clone(), self.tx.clone(), self.waker);
             std::thread::spawn(move || {
                 let _ = tx.send(Msg::Calendar(load_calendar(&cfg)));
-                poke(w);
+                w.wake();
             });
         }
     }
@@ -412,7 +403,7 @@ impl App {
         let Some(src) = self.cfg.news.get(i).cloned() else {
             return;
         };
-        let (tx, w) = (self.tx.clone(), self.wake_w);
+        let (tx, w) = (self.tx.clone(), self.waker);
         self.status(format!("{}: starting…", src.name));
         std::thread::spawn(move || {
             let r = if src.channel != 0 {
@@ -440,7 +431,7 @@ impl App {
                 .and_then(|(title, url)| crate::play::play(&url, &title))
             };
             let _ = tx.send(Msg::Played(r));
-            poke(w);
+            w.wake();
         });
     }
 
@@ -492,8 +483,15 @@ impl App {
         self.dirty = true;
     }
 
-    fn key(&mut self, e: &KeyPressEvent) {
-        let sym = self.x.keysym(e.detail, e.state);
+    /// The scroll position as the last frame left it (a smaller window or
+    /// zoom has less to scroll).
+    fn settle_scroll(&mut self) {
+        self.view.scroll = self.view.scroll.min(self.view.overflow);
+    }
+
+    fn key_press(&mut self, k: &KeyEv) {
+        self.settle_scroll();
+        let sym = k.sym;
         let tabs = ui::tab_names(&self.cfg).len();
         if self.view.help && sym != 0x3f {
             self.view.help = false;
@@ -533,7 +531,10 @@ impl App {
             0x2b | 0x3d | 0xffab => self.view.zoom = (self.view.zoom + 1).min(8),
             0x2d | 0xffad => self.view.zoom = (self.view.zoom - 1).max(-5),
             0x30 => self.view.zoom = 0,
-            0x66 | 0x46 | 0xffc8 => self.x.toggle_fullscreen(),
+            0x66 | 0x46 | 0xffc8 => {
+                self.fullscreen = !self.fullscreen;
+                self.want_fullscreen = Some(self.fullscreen);
+            }
             n @ 0x31..=0x36 => {
                 // 1-6: jump down the page in one column; harmless in wide ones.
                 let target = (n - 0x31) as i32 * 12;
@@ -544,74 +545,51 @@ impl App {
         self.dirty = true;
     }
 
-    fn event(&mut self, ev: Event) {
-        match ev {
-            Event::Expose(e) if e.count == 0 => self.dirty = true,
-            Event::ConfigureNotify(e) => {
-                if i32::from(e.width) != self.cv.w || i32::from(e.height) != self.cv.h {
-                    self.cv.resize(i32::from(e.width), i32::from(e.height));
+    fn press(&mut self, px: i32, py: i32, button: u8) {
+        self.settle_scroll();
+        match button {
+            1 => {
+                if self.view.help {
+                    self.view.help = false;
+                    self.dirty = true;
+                    return;
+                }
+                if let Some(h) = self.hits.iter().rev().find(|h| h.r.contains(px, py)) {
+                    let a = h.a.clone();
+                    self.act(a);
+                }
+            }
+            4 => {
+                if self.view.overflow > 0 {
+                    self.scroll(-3)
+                } else {
+                    self.view.selected = self.view.selected.saturating_sub(1);
                     self.dirty = true;
                 }
             }
-            Event::MapNotify(_) => {
-                self.shown = true;
-                self.dirty = true;
-            }
-            Event::UnmapNotify(_) => self.shown = false,
-            Event::VisibilityNotify(e) => {
-                let was = self.shown;
-                self.shown = e.state != Visibility::FULLY_OBSCURED;
-                if self.shown && !was {
+            5 => {
+                if self.view.overflow > 0 {
+                    self.scroll(3)
+                } else {
+                    self.view.selected =
+                        (self.view.selected + 1).min(self.story_count().saturating_sub(1));
                     self.dirty = true;
                 }
-            }
-            Event::KeyPress(e) => self.key(&e),
-            Event::ButtonPress(e) => match e.detail {
-                1 => {
-                    let (px, py) = (i32::from(e.event_x), i32::from(e.event_y));
-                    if self.view.help {
-                        self.view.help = false;
-                        self.dirty = true;
-                        return;
-                    }
-                    if let Some(h) = self.hits.iter().rev().find(|h| h.r.contains(px, py)) {
-                        let a = h.a.clone();
-                        self.act(a);
-                    }
-                }
-                4 => {
-                    if self.view.overflow > 0 {
-                        self.scroll(-3)
-                    } else {
-                        self.view.selected = self.view.selected.saturating_sub(1);
-                        self.dirty = true;
-                    }
-                }
-                5 => {
-                    if self.view.overflow > 0 {
-                        self.scroll(3)
-                    } else {
-                        self.view.selected =
-                            (self.view.selected + 1).min(self.story_count().saturating_sub(1));
-                        self.dirty = true;
-                    }
-                }
-                _ => {}
-            },
-            Event::PropertyNotify(e) if e.atom == self.x.atoms.niruwm_theme => {
-                if let Some(name) = self.x.root_theme() {
-                    self.pal = theme::load(&theme::config_home(), &name);
-                    self.dirty = true;
-                }
-            }
-            Event::ClientMessage(e) if e.data.as_data32()[0] == self.x.atoms.wm_delete => {
-                self.quit = true
             }
             _ => {}
         }
     }
 
-    fn tick(&mut self) {
+    /// A full redraw when something changed.
+    fn redraw(&mut self) -> Redraw {
+        if std::mem::take(&mut self.dirty) {
+            Redraw::Full
+        } else {
+            Redraw::None
+        }
+    }
+
+    fn tick_now(&mut self) {
         let now = net::now();
         if now / 60 != self.minute {
             self.minute = now / 60;
@@ -637,85 +615,120 @@ impl App {
         self.start_fetches();
     }
 
-    fn timeout(&self) -> i32 {
-        let now = net::now();
-        let next_minute = 60 - now.rem_euclid(60);
-        let next_fetch = self
+    /// When the minute turns, a fetch is due or the status line expires.
+    fn next_due(&self) -> Instant {
+        let now_ms = net::now_ms();
+        let now = now_ms.div_euclid(1000);
+        let mut ms = 60_000 - now_ms.rem_euclid(60_000);
+        if let Some(fetch) = self
             .plan
             .iter()
             .filter(|(k, p)| !p.busy && (self.shown || k.while_hidden()))
             .map(|(_, p)| p.next - now)
             .min()
-            .unwrap_or(60);
-        let mut t = next_minute.min(next_fetch.max(1));
-        if self.view.status.is_some() {
-            t = t.min((self.status_until - now).max(1));
+        {
+            ms = ms.min(fetch.max(0) * 1000);
         }
-        (t.clamp(1, 60) * 1000) as i32
+        if self.view.status.is_some() {
+            ms = ms.min((self.status_until - now).max(0) * 1000);
+        }
+        if ms <= 0 {
+            // Due now: an instant already past, so the shell's "is it
+            // time" check (made a moment before asking) says yes.
+            return self.born;
+        }
+        Instant::now() + Duration::from_millis(ms as u64)
     }
+}
 
-    fn draw(&mut self) {
-        let now = net::now();
+impl shell::App for App {
+    fn paint(&mut self, f: &mut Frame) {
         self.hits = ui::draw(
-            &mut self.cv,
-            &mut self.text,
+            f.cv,
+            (self.w, self.h),
+            f.text,
             self.base_px,
             self.pal,
             &self.data,
             &self.cfg,
             &mut self.view,
-            now,
+            self.frame_now,
         );
-        self.view.scroll = self.view.scroll.min(self.view.overflow);
-        self.x.present(&self.cv);
     }
 
-    pub fn run(&mut self) {
-        let xfd = self.x.fd();
-        while !self.quit {
-            while let Some(ev) = self.x.poll() {
-                self.event(ev);
-                if self.quit {
-                    return;
-                }
-            }
-            while let Ok(m) = self.rx.try_recv() {
-                self.received(m);
-            }
-            self.tick();
-            if self.dirty && self.shown && self.cv.w > 1 {
-                self.draw();
-                self.dirty = false;
-            }
-            self.x.flush();
-            let mut fds = [
-                libc::pollfd {
-                    fd: xfd,
-                    events: libc::POLLIN,
-                    revents: 0,
-                },
-                libc::pollfd {
-                    fd: self.wake_r,
-                    events: libc::POLLIN,
-                    revents: 0,
-                },
-            ];
-            let timeout = self.timeout();
-            unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
-            if fds[0].revents & (libc::POLLHUP | libc::POLLERR) != 0 {
-                return;
-            }
-            if fds[1].revents & libc::POLLIN != 0 {
-                let mut buf = [0u8; 64];
-                while unsafe {
-                    libc::read(
-                        self.wake_r,
-                        buf.as_mut_ptr() as *mut libc::c_void,
-                        buf.len(),
-                    )
-                } > 0
-                {}
-            }
+    fn dirty(&mut self, _out: &mut Vec<nirukit::canvas::Rect>) {}
+
+    fn resize(&mut self, w: i32, h: i32) {
+        self.w = w;
+        self.h = h;
+    }
+
+    fn prepare(&mut self, _text: &mut Text, theme: &nirukit::theme::Theme) {
+        if self.reread || self.theme.as_ref() != Some(theme) {
+            self.reread = false;
+            let home = theme::config_home();
+            self.pal = theme::load(&home, &theme.name);
+            self.base_px = theme::configured_font_size(&home)
+                .map(|s| s * 1.15)
+                .unwrap_or(15.0);
+            self.theme = Some(theme.clone());
         }
+        self.settle_scroll();
+        self.frame_now = net::now();
+    }
+
+    fn key(&mut self, k: &KeyEv) -> Redraw {
+        self.key_press(k);
+        self.redraw()
+    }
+
+    fn mouse(&mut self, m: Mouse) -> Redraw {
+        if let Mouse::Press { x, y, button } = m {
+            self.press(x, y, button);
+        }
+        self.redraw()
+    }
+
+    fn poll(&mut self) -> Redraw {
+        while let Ok(m) = self.rx.try_recv() {
+            self.received(m);
+        }
+        self.redraw()
+    }
+
+    fn next_tick(&self) -> Option<Instant> {
+        Some(self.next_due())
+    }
+
+    fn tick(&mut self) -> Redraw {
+        self.tick_now();
+        self.redraw()
+    }
+
+    fn visible(&mut self, v: bool) {
+        let was = self.shown;
+        self.shown = v;
+        if v && !was {
+            self.dirty = true;
+        }
+    }
+
+    fn title(&self) -> &str {
+        "NIRUTODAY"
+    }
+
+    fn wants_quit(&self) -> bool {
+        self.quit
+    }
+
+    fn take_fullscreen(&mut self) -> Option<bool> {
+        self.want_fullscreen.take()
+    }
+
+    fn files_changed(&mut self) -> Redraw {
+        // A user theme file or appearance.toml may change only colours
+        // NIRUTODAY reads itself.
+        self.reread = true;
+        Redraw::Full
     }
 }

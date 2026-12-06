@@ -4,7 +4,6 @@
 //! calendar and, when you turn it on, traffic from Trafikverket.
 mod app;
 mod calendar;
-mod canvas;
 mod config;
 mod icons;
 mod ics;
@@ -13,11 +12,12 @@ mod play;
 mod sources;
 mod sun;
 mod sv;
-mod text;
 mod theme;
 mod tz;
 mod ui;
-mod x;
+
+// The window toolkit (canvas, font, event loop) comes from NIRUKIT.
+use nirukit::{canvas, text};
 
 use sources::Kind;
 use std::process::ExitCode;
@@ -212,7 +212,35 @@ fn brief() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The window: three quarters of the screen, on NIRUKIT's event loop.
+fn window(started: std::time::Instant) -> Result<(), String> {
+    let (conn, screen) =
+        x11rb::connect(None).map_err(|e| format!("cannot open the display: {e}"))?;
+    let (sw, sh) = nirukit::x::screen_of(&conn, screen);
+    let (sw, sh) = (sw.max(1) as u32, sh.max(1) as u32);
+    let size = (
+        (sw * 3 / 4).clamp(480, 1600).min(sw) as u16,
+        (sh * 3 / 4).clamp(360, 1000).min(sh) as u16,
+    );
+    let mut a = app::App::new()?;
+    let opts = nirukit::shell::Opts {
+        title: "NIRUTODAY",
+        class: "nirutoday\0NIRUTODAY",
+        size,
+        pos: (0, 0),
+        min: (0, 0),
+        kind: nirukit::x::Kind::Normal,
+        icon: |_| Vec::new(),
+        watch: Vec::new(),
+        claim: None,
+        conn: Some((conn, screen)),
+    };
+    nirukit::shell::run(&mut a, opts, started).map_err(|e| e.to_string())
+}
+
 fn main() -> ExitCode {
+    let started = std::time::Instant::now();
+    nirukit::app::init("nirutoday");
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("-h" | "--help" | "help") => {
@@ -231,11 +259,8 @@ fn main() -> ExitCode {
         }
         None => {}
     }
-    match app::App::new() {
-        Ok(mut a) => {
-            a.run();
-            ExitCode::SUCCESS
-        }
+    match window(started) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("nirutoday: {e}");
             ExitCode::FAILURE

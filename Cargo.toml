@@ -1,6 +1,6 @@
 [package]
 name = "nirutoday"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT"
@@ -8,8 +8,8 @@ description = "Today at a glance for NIRUX, in a retro teletext look: SMHI weath
 repository = "https://github.com/nirucon/nirutoday"
 
 [dependencies]
+nirukit = { git = "https://github.com/nirucon/nirukit", tag = "v0.3.0" }
 x11rb = "0.13"
-ab_glyph = "0.2"
 toml = "0.8"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }

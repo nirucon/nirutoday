@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0
+
+- Built on NIRUKIT (the shared X11 toolkit of the NIRUX apps): its font,
+  theme, canvas and event loop replace NIRUTODAY's own copies, and the page
+  is drawn tile by tile into shared memory. Same look: the golden images
+  (24 views, three themes) match the 0.1.1 page pixel for pixel.
+- Faster and lighter: the first frame comes after about 7 ms instead of
+  20 ms, the page at full size after about 10 ms, and the window uses
+  7 MB of memory instead of 14 MB (1920x1056, measured in a private Xvfb).
+- The theme also follows a change of `~/.config/niruwm` while NIRUTODAY
+  runs, as the other NIRUKIT apps do; `?` now closes the key help, as the
+  help says (the Shift key used to close it first, so it opened again).
+- `NIRUTODAY_NOW=SECONDS` stops the clock, for tests and golden images.
+
 ## 0.1.1 (2026-11-25)
 
 - `nirutoday --brief`: today as one line of JSON (date, week, weather now and

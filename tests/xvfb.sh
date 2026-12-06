@@ -5,6 +5,7 @@
 # and a notice sent once for an orange SMHI warning but not for a VMA test.
 # Needs Xvfb, xdotool, ffmpeg (screenshots, optional) and python3.
 # Usage: tests/xvfb.sh PATH/TO/nirutoday [SHOTS-DIR]
+# NIRUTODAY_TEST_DISPLAY=N picks the Xvfb display (else one from :40 to :59).
 set -eu
 BIN=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -65,7 +66,7 @@ while True:
 EOF
 PIDS="$PIDS $!"
 
-D_NUM=$((40 + $$ % 20))
+D_NUM=${NIRUTODAY_TEST_DISPLAY:-$((40 + $$ % 20))}
 Xvfb ":$D_NUM" -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
 PIDS="$PIDS $!"
 export DISPLAY=:$D_NUM

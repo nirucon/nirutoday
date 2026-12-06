@@ -23,6 +23,17 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
+/// Milliseconds since the epoch (whole seconds under `NIRUTODAY_NOW`).
+pub fn now_ms() -> i64 {
+    if let Some(t) = fixed_now() {
+        return t * 1000;
+    }
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 /// `NIRUTODAY_NOW=SECONDS` (UTC) stops the clock there, for tests and
 /// golden images that must not change from one run to the next.
 fn fixed_now() -> Option<i64> {

@@ -85,6 +85,10 @@ radius_km = 30
 Colours and the font follow the NIRU theme (`~/.config/niruwm/config.toml`
 and the `_NIRUWM_THEME` root property) and change live with it.
 
+The window is drawn with [NIRUKIT](https://github.com/nirucon/nirukit), the
+shared X11 toolkit of the NIRUX apps (font, theme, event loop, shared-memory
+drawing); the teletext page and its palette are NIRUTODAY's own.
+
 ## How it works
 
 Every source is fetched with `curl` in the background and kept in
@@ -112,6 +116,11 @@ from a release: put `nirutoday` in your `PATH`, and `nirutoday.desktop` and
 cargo build --release
 sh tests/xvfb.sh target/release/nirutoday   # end to end in a private Xvfb
 ```
+
+`NIRUTODAY_NOW=SECONDS` stops the clock (UTC seconds) and
+`NIRUTODAY_FIXTURES=DIR` answers every request from saved files: the golden
+images of NIRUKIT (`golden/nirutoday.sh`) use both, so the page is the same
+in every run.
 
 ## Licence
 
