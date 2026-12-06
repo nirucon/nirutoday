@@ -217,8 +217,8 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "nirukit"
-version = "0.3.0"
-source = "git+https://github.com/nirucon/nirukit?tag=v0.3.0#07439ae16e1a21a7029324313c28b76824acc6ea"
+version = "0.4.0"
+source = "git+https://github.com/nirucon/nirukit?tag=v0.4.0#18329e985451afaab8a41d8706795bbb168a67a6"
 dependencies = [
  "ab_glyph",
  "libc",
