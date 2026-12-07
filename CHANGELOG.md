@@ -15,8 +15,9 @@ The suite's key standard and look from NIRUKIT 0.6.0 (`nirukit::keys`,
   as before; `q` still quits.
 - All earlier keys keep working (`R`, `F5`, `J`, `K`, `L`, `T`, `F`, `F11`,
   `+`, `=`, `-`, `0`, `1` to `6`, the keypad's `+`, `-` and Enter, upper
-  and lower case). `Ctrl+R` refreshes. Other keys with Ctrl or Alt no
-  longer act as the bare key (they never were keys of their own).
+  and lower case). Ctrl or Alt with the page letters (`R`, `J`, `K`, `L`,
+  `T`, `F`) and Ctrl with `+`, `=`, `-` and `0` still act as the bare key
+  (hidden from the help), so `Ctrl+F` still toggles full screen.
 - HiDPI: the page's text follows the suite's scale (`NIRU_UI_SCALE`,
   `ui_scale` in `~/.config/niruwm/appearance.toml`, else `Xft.dpi`); at
   scale 1 nothing changes.

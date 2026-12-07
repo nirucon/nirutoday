@@ -42,9 +42,13 @@ pub fn table() -> Keymap<K> {
         })
         .bind("q, ~Q", K::Quit, "Quit")
         .section("Page")
-        .bind("r, F5, ~R, ~Ctrl+R", K::Refresh, "Refresh everything now")
-        .bind("Down, j", K::Next, "The next news story")
-        .bind("Up, k", K::Prev, "The story before")
+        .bind(
+            "r, F5, ~R, ~Ctrl+R, ~Alt+R",
+            K::Refresh,
+            "Refresh everything now",
+        )
+        .bind("Down, j, ~Ctrl+J, ~Alt+J", K::Next, "The next news story")
+        .bind("Up, k, ~Ctrl+K, ~Alt+K", K::Prev, "The story before")
         .bind("Enter, ~KP_Enter", K::Open, "Open the story in the browser")
         .bind(
             "Tab",
@@ -53,25 +57,29 @@ pub fn table() -> Keymap<K> {
         )
         .bind("Shift+Tab", K::PrevTab, "The source before")
         .bind(
-            "l, ~L",
+            "l, ~L, ~Ctrl+L, ~Alt+L",
             K::Listen,
             "Listen: live or the newest broadcast, in NIRUAMP",
         )
-        .bind("t, ~T", K::Tomorrow, "Electricity prices tomorrow and back")
+        .bind(
+            "t, ~T, ~Ctrl+T, ~Alt+T",
+            K::Tomorrow,
+            "Electricity prices tomorrow and back",
+        )
         .section("View")
         .bind("PgDn", K::PageDown, "Scroll down a page")
         .bind("PgUp", K::PageUp, "Scroll up a page")
         .bind("Home", K::Top, "To the top")
         .bind("End", K::Bottom, "To the bottom")
-        .bind("+, ~=", K::Larger, "Larger")
-        .bind("-", K::Smaller, "Smaller")
-        .bind("0", K::Normal, "Normal size")
+        .bind("+, ~=, ~Ctrl++, ~Ctrl+=", K::Larger, "Larger")
+        .bind("-, ~Ctrl+-", K::Smaller, "Smaller")
+        .bind("0, ~Ctrl+0", K::Normal, "Normal size")
         .bind(
             "1, ~2, ~3, ~4, ~5, ~6",
             K::Jump,
             "1 to 6: jump down the page (one column)",
         )
-        .bind("f, F11, ~F", K::Fullscreen, "Full screen")
+        .bind("f, F11, ~F, ~Ctrl+F, ~Alt+F", K::Fullscreen, "Full screen")
 }
 
 /// The action of a key: the table, then the keypad's + and - (they type
@@ -136,6 +144,15 @@ mod tests {
             (ev(0x46, Some('F'), true, false), K::Fullscreen),
             (ev(0x71, Some('q'), false, true), K::Quit),
             (ev(0x77, Some('w'), false, true), K::Quit),
+            (ev(0x66, Some('f'), false, true), K::Fullscreen),
+            (ev(0x72, Some('r'), false, true), K::Refresh),
+            (ev(0x6a, Some('j'), false, true), K::Next),
+            (ev(0x6b, Some('k'), false, true), K::Prev),
+            (ev(0x6c, Some('l'), false, true), K::Listen),
+            (ev(0x74, Some('t'), false, true), K::Tomorrow),
+            (ev(0x2d, Some('-'), false, true), K::Smaller),
+            (ev(0x30, Some('0'), false, true), K::Normal),
+            (ev(0x3d, Some('='), false, true), K::Larger),
         ];
         for (k, want) in cases {
             assert_eq!(lookup(&t, &k), Some(want), "{k:?}");
