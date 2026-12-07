@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased (p5-kit2): 0.3.0
+
+The suite's key standard and look from NIRUKIT 0.6.0 (`nirukit::keys`,
+`nirukit::look`); needs NIRUKIT 0.6.0.
+
+- `?` and `F1` open the suite's help overlay with every key, drawn from the
+  same key table the keys are dispatched from (it replaces the teletext
+  KEYS box, which had drifted: it did not list `1` to `6`). `Esc`, `?`,
+  `F1`, `q` or a click outside closes it; the wheel and the arrow keys
+  scroll it in a small window. The `? keys` hint in the footer still opens
+  it with a click.
+- `Ctrl+Q` and `Ctrl+W` quit. `Esc` closes the help first, then the window,
+  as before; `q` still quits.
+- All earlier keys keep working (`R`, `F5`, `J`, `K`, `L`, `T`, `F`, `F11`,
+  `+`, `=`, `-`, `0`, `1` to `6`, the keypad's `+`, `-` and Enter, upper
+  and lower case). `Ctrl+R` refreshes. Other keys with Ctrl or Alt no
+  longer act as the bare key (they never were keys of their own).
+- HiDPI: the page's text follows the suite's scale (`NIRU_UI_SCALE`,
+  `ui_scale` in `~/.config/niruwm/appearance.toml`, else `Xft.dpi`); at
+  scale 1 nothing changes.
+- Listen that fails reads "Could not listen: REASON".
+
 ## 0.2.0
 
 - Built on NIRUKIT (the shared X11 toolkit of the NIRUX apps): its font,

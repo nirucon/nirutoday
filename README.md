@@ -46,8 +46,10 @@ screens.
 | `PgUp`, `PgDn`, `Home`, `End` | scroll the page |
 | `+`, `-`, `0` | larger, smaller, normal |
 | `F`, `F11` | full screen |
-| `?`, `F1` | all keys |
-| `Q`, `Esc` | quit |
+| `1` to `6` | jump down the page (one column) |
+| `?`, `F1` | all keys (the help overlay) |
+| `Esc` | close the help, else quit |
+| `Q`, `Ctrl+Q`, `Ctrl+W` | quit |
 
 Clicks work too: a story, a tab, **LIVE**, an alert. `nirutoday --print`
 writes today as text, for a terminal, and `nirutoday --brief` writes it as one

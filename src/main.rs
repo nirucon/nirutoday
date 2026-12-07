@@ -7,6 +7,7 @@ mod calendar;
 mod config;
 mod icons;
 mod ics;
+mod keymap;
 mod net;
 mod play;
 mod sources;

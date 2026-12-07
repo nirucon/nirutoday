@@ -5,10 +5,12 @@
 //! and warnings.
 use crate::calendar;
 use crate::config::{self, Config};
+use crate::keymap::{self, K};
 use crate::net;
 use crate::sources::{self, Kind};
 use crate::theme::{self, Palette};
 use crate::ui::{self, Action, Data, Hit, View};
+use nirukit::keys::{Help, Keymap};
 use nirukit::shell::{self, Frame, KeyEv, Mouse, Redraw, Waker};
 use nirukit::text::Text;
 use std::collections::HashMap;
@@ -180,6 +182,9 @@ pub struct App {
     day: chrono::NaiveDate,
     status_until: i64,
     notified: String,
+    /// The keys, and the help overlay drawn from them.
+    keymap: Keymap<K>,
+    help: Help,
 }
 
 fn open_url(url: &str) {
@@ -267,6 +272,8 @@ impl App {
             day: net::today(),
             status_until: 0,
             notified: net::read_state("notified"),
+            keymap: keymap::table(),
+            help: Help::default(),
         })
     }
 
@@ -357,7 +364,7 @@ impl App {
             },
             Msg::Played(r) => match r {
                 Ok(s) => self.status(s),
-                Err(e) => self.status(format!("Listen: {e}")),
+                Err(e) => self.status(nirukit::look::could_not("listen", &e)),
             },
         }
         self.dirty = true;
@@ -462,7 +469,7 @@ impl App {
             }
             Action::Refresh => self.refresh_all(),
             Action::Tomorrow => self.view.tomorrow = !self.view.tomorrow,
-            Action::Help => self.view.help = !self.view.help,
+            Action::Help => self.help.toggle(),
         }
         self.dirty = true;
     }
@@ -491,56 +498,57 @@ impl App {
 
     fn key_press(&mut self, k: &KeyEv) {
         self.settle_scroll();
-        let sym = k.sym;
-        let tabs = ui::tab_names(&self.cfg).len();
-        if self.view.help && sym != 0x3f {
-            self.view.help = false;
+        // The help overlay holds every key while it is open.
+        if self.help.key(k) {
             self.dirty = true;
-            if matches!(sym, 0xff1b | 0x71) {
-                return;
-            }
+            return;
         }
-        match sym {
-            0x71 | 0x51 | 0xff1b => self.quit = true,   // q Q Escape
-            0x72 | 0x52 | 0xffc2 => self.refresh_all(), // r R F5
-            0x3f | 0xffbe => self.view.help = !self.view.help, // ? F1
-            0xff09 => {
+        let tabs = ui::tab_names(&self.cfg).len();
+        let Some(a) = keymap::lookup(&self.keymap, k) else {
+            return;
+        };
+        match a {
+            K::Help => self.help.show(),
+            // Esc closes the top layer; with no layer open, the window.
+            K::Close | K::Quit => self.quit = true,
+            K::Refresh => self.refresh_all(),
+            K::NextTab => {
                 self.view.tab = (self.view.tab + 1) % tabs;
                 self.view.selected = 0;
             }
-            0xfe20 => {
+            K::PrevTab => {
                 self.view.tab = (self.view.tab + tabs - 1) % tabs;
                 self.view.selected = 0;
             }
-            0xff54 | 0x6a => {
+            K::Next => {
                 self.view.selected =
                     (self.view.selected + 1).min(self.story_count().saturating_sub(1))
             }
-            0xff52 | 0x6b => self.view.selected = self.view.selected.saturating_sub(1),
-            0xff0d | 0xff8d => self.open_selected(),
-            0x6c | 0x4c => {
+            K::Prev => self.view.selected = self.view.selected.saturating_sub(1),
+            K::Open => self.open_selected(),
+            K::Listen => {
                 if let Some(i) = ui::listen_source(&self.cfg, self.view.tab) {
                     self.listen(i);
                 }
             }
-            0x74 | 0x54 => self.view.tomorrow = !self.view.tomorrow,
-            0xff56 => self.scroll(self.view.rows_per_page - 2),
-            0xff55 => self.scroll(-(self.view.rows_per_page - 2)),
-            0xff50 => self.scroll(-10_000),
-            0xff57 => self.scroll(10_000),
-            0x2b | 0x3d | 0xffab => self.view.zoom = (self.view.zoom + 1).min(8),
-            0x2d | 0xffad => self.view.zoom = (self.view.zoom - 1).max(-5),
-            0x30 => self.view.zoom = 0,
-            0x66 | 0x46 | 0xffc8 => {
+            K::Tomorrow => self.view.tomorrow = !self.view.tomorrow,
+            K::PageDown => self.scroll(self.view.rows_per_page - 2),
+            K::PageUp => self.scroll(-(self.view.rows_per_page - 2)),
+            K::Top => self.scroll(-10_000),
+            K::Bottom => self.scroll(10_000),
+            K::Larger => self.view.zoom = (self.view.zoom + 1).min(8),
+            K::Smaller => self.view.zoom = (self.view.zoom - 1).max(-5),
+            K::Normal => self.view.zoom = 0,
+            K::Fullscreen => {
                 self.fullscreen = !self.fullscreen;
                 self.want_fullscreen = Some(self.fullscreen);
             }
-            n @ 0x31..=0x36 => {
+            K::Jump => {
                 // 1-6: jump down the page in one column; harmless in wide ones.
-                let target = (n - 0x31) as i32 * 12;
+                let n = k.ch.and_then(|c| c.to_digit(10)).unwrap_or(1) as i32;
+                let target = (n - 1) * 12;
                 self.view.scroll = target.min(self.view.overflow);
             }
-            _ => return,
         }
         self.dirty = true;
     }
@@ -549,11 +557,6 @@ impl App {
         self.settle_scroll();
         match button {
             1 => {
-                if self.view.help {
-                    self.view.help = false;
-                    self.dirty = true;
-                    return;
-                }
                 if let Some(h) = self.hits.iter().rev().find(|h| h.r.contains(px, py)) {
                     let a = h.a.clone();
                     self.act(a);
@@ -647,13 +650,17 @@ impl shell::App for App {
             f.cv,
             (self.w, self.h),
             f.text,
-            self.base_px,
+            // HiDPI: the suite's scale (1 on a normal screen, so nothing
+            // changes there).
+            self.base_px * nirukit::look::scale(),
             self.pal,
             &self.data,
             &self.cfg,
             &mut self.view,
             self.frame_now,
         );
+        let area = nirukit::canvas::Rect::new(0, 0, self.w, self.h);
+        self.help.paint(f, area, "NIRUTODAY keys", &self.keymap);
     }
 
     fn dirty(&mut self, _out: &mut Vec<nirukit::canvas::Rect>) {}
@@ -683,6 +690,14 @@ impl shell::App for App {
     }
 
     fn mouse(&mut self, m: Mouse) -> Redraw {
+        // The help overlay: the wheel scrolls it, a click outside closes it.
+        if self.help.open {
+            if matches!(m, Mouse::Press { .. }) {
+                self.help.mouse(m);
+                self.dirty = true;
+            }
+            return self.redraw();
+        }
         if let Mouse::Press { x, y, button } = m {
             self.press(x, y, button);
         }

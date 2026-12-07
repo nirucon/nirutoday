@@ -41,7 +41,6 @@ pub struct View {
     pub selected: usize,
     pub scroll: i32,
     pub zoom: i32,
-    pub help: bool,
     pub tomorrow: bool,
     pub status: Option<String>,
     /// Rows of content beyond the window (for scrolling), set by draw.
@@ -345,7 +344,6 @@ pub fn draw(
     };
 
     // ------------------------------------------------------------ header
-    let full = Rect::new(0, 0, p.w, p.h);
     let today = crate::net::local_now();
     {
         let hdr = Rect::new(0, 0, p.w, header_rows * ch);
@@ -566,9 +564,6 @@ pub fn draw(
         });
     }
 
-    if v.help {
-        help(&mut p, full, cols);
-    }
     let _ = p.huge;
     p.hits
 }
@@ -1414,42 +1409,6 @@ fn panel_traffic(
         }
     }
     r - row
-}
-
-// ---------------------------------------------------------------- help
-
-fn help(p: &mut P, full: Rect, cols: i32) {
-    let lines = [
-        ("R", "refresh everything now"),
-        ("↑ ↓  J K", "choose a news story"),
-        ("Enter", "open the story in the browser"),
-        ("Tab  Shift+Tab", "all, local, one program"),
-        ("L", "listen: live or the newest broadcast, in NIRUAMP"),
-        ("T", "electricity prices tomorrow / today"),
-        ("PgUp PgDn Home", "scroll the page"),
-        ("+  −  0", "larger, smaller, normal"),
-        ("F  F11", "full screen"),
-        ("Q  Esc", "quit"),
-        ("", ""),
-        ("Click", "a story, a tab, LIVE, an alert"),
-    ];
-    let w = 56.min(cols - 2);
-    let h = lines.len() as i32 + 4;
-    let x = (cols - w) / 2;
-    let top = ((full.h / p.ch) - h) / 2;
-    let r = Rect::new(x * p.cw, top * p.ch, w * p.cw, h * p.ch);
-    p.cv.fill(r, p.pal.surface);
-    p.cv.frame(r, p.pal.mark(), 1);
-    let save = (p.dy, p.body);
-    p.dy = 0;
-    p.body = full;
-    p.body.y = 0;
-    p.title(x, top, w, 199, "KEYS", "? closes");
-    for (i, (k, d)) in lines.iter().enumerate() {
-        p.put(x + 2, top + 2 + i as i32, k, p.pal.warning);
-        p.put_max(x + 19, top + 2 + i as i32, d, w - 20, p.pal.foreground);
-    }
-    (p.dy, p.body) = save;
 }
 
 #[cfg(test)]
