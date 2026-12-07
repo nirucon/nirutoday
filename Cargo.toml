@@ -8,7 +8,7 @@ description = "Today at a glance for NIRUX, in a retro teletext look: SMHI weath
 repository = "https://github.com/nirucon/nirutoday"
 
 [dependencies]
-nirukit = { git = "https://github.com/nirucon/nirukit", tag = "v0.5.0" }
+nirukit = { git = "https://github.com/nirucon/nirukit", tag = "v0.6.0" }
 x11rb = "0.13"
 toml = "0.8"
 libc = "0.2"
