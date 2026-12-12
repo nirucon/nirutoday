@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0 (2026-12-12)
+
+Nirufont via NIRUKIT 0.11.0; old fonts remain the fallback. The text is
+drawn in Nirufont Mono (NIRUKIT's font pattern: Nirufont Mono,
+JetBrainsMono Nerd Font, JetBrains Mono, DejaVu Sans Mono) when Nirufont
+is installed; without it the app looks as before. A `font_path` the user
+set still wins.
+
+- The all-clear mark of the warnings and traffic panels is the Nirufont
+  check icon, else the old check mark.
+
 ## 0.3.0 (2026-12-07)
 
 The suite's key standard and look from NIRUKIT 0.6.0 (`nirukit::keys`,

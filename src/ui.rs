@@ -12,6 +12,7 @@ use crate::sv;
 use crate::text::{Size, Text};
 use crate::theme::{blend, Palette};
 use chrono::{NaiveDate, NaiveDateTime, Timelike};
+use nirukit::icons as nf;
 
 /// Everything the page shows.
 #[derive(Default)]
@@ -1034,7 +1035,8 @@ fn panel_alerts(
         r += 1;
     }
     if d.vma.is_empty() && active.iter().all(|w| w.level == Level::Message) {
-        p.put(x, r, "✓", p.pal.success);
+        let ok = p.t.icon_or(nf::CHECK, '✓').to_string();
+        p.put(x, r, &ok, p.pal.success);
         p.put_max(
             x + 2,
             r,
@@ -1373,7 +1375,8 @@ fn panel_traffic(
         r += 1;
     }
     if d.traffic.is_empty() && d.traffic_note.is_none() {
-        p.put(x, r, "✓", p.pal.success);
+        let ok = p.t.icon_or(nf::CHECK, '✓').to_string();
+        p.put(x, r, &ok, p.pal.success);
         p.put_max(x + 2, r, "No disruptions nearby", w - 2, p.pal.success);
         return r + 1 - row;
     }
