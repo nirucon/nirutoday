@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 (2026-12-13)
+
+- Fix: a news item with an `&` near curly quotes (or any other character of
+  more than one byte) crashed the app at start ("end byte index 12 is not a
+  char boundary"). The entity decoder now looks for the `;` byte by byte.
+
 ## 0.4.0 (2026-12-12)
 
 Nirufont via NIRUKIT 0.11.0; old fonts remain the fallback. The text is

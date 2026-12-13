@@ -518,7 +518,9 @@ fn decode_entities(s: &str) -> String {
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
-        let Some(end) = rest[..rest.len().min(12)].find(';') else {
+        // Look for the ';' in the first 12 bytes; bytes, not a str slice,
+        // since byte 12 can fall inside a character such as '”'.
+        let Some(end) = rest.bytes().take(12).position(|b| b == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -860,6 +862,15 @@ pub fn local_time(utc: i64) -> chrono::NaiveDateTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entities_next_to_multibyte_text_do_not_panic() {
+        // '&' with a '”' straddling byte 12 crashed 0.4.0 on a real feed.
+        assert_eq!(decode_entities("a & b ”c”"), "a & b ”c”");
+        assert_eq!(decode_entities("&amp;”x”"), "&”x”");
+        assert_eq!(decode_entities("&”””””"), "&”””””");
+        assert_eq!(decode_entities("x &#8221; y"), "x ” y");
+    }
 
     fn fixture(name: &str) -> String {
         std::fs::read_to_string(format!(
